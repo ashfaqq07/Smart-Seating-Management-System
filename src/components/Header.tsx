@@ -100,11 +100,25 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <Cpu className="w-3.5 h-3.5 text-blue-600" />
           <span className="font-semibold text-slate-900">
-            {engineStatus?.active_engine === 'c_engine' ? 'C Engine' : 'Python Fallback'}
+            {engineStatus?.effective_engine === 'c_engine'
+              ? 'C Engine'
+              : engineStatus?.effective_engine === 'unavailable'
+              ? 'C Binary Missing'
+              : 'Python Fallback'}
           </span>
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Active
+          <span
+            className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+              engineStatus?.ready === false
+                ? 'text-rose-700 bg-rose-50 border-rose-200'
+                : 'text-emerald-700 bg-emerald-50 border-emerald-200'
+            }`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                engineStatus?.ready === false ? 'bg-rose-500' : 'bg-emerald-500 animate-pulse'
+              }`}
+            />
+            {engineStatus?.ready === false ? 'Unavailable' : 'Active'}
           </span>
         </button>
 

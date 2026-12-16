@@ -96,12 +96,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Cpu className="w-3.5 h-3.5 text-blue-400" />
                 Seating Engine
               </span>
-              <span className="inline-flex items-center text-[10px] font-bold text-emerald-400 bg-emerald-950/70 border border-emerald-800/60 px-1.5 py-0.5 rounded">
-                Active
+              <span
+                className={`inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                  engineStatus?.ready === false
+                    ? 'text-rose-400 bg-rose-950/70 border-rose-800/60'
+                    : 'text-emerald-400 bg-emerald-950/70 border-emerald-800/60'
+                }`}
+              >
+                {engineStatus?.ready === false ? 'Unavailable' : 'Active'}
               </span>
             </div>
             <p className="text-xs font-medium text-slate-200 truncate">
-              {engineStatus?.active_engine === 'c_engine' ? 'C Binary (GCC -O3)' : 'Python Fallback'}
+              {engineStatus?.active_engine_label ||
+                (engineStatus?.active_engine === 'c_engine' ? 'C Binary (GCC -O3)' : 'Python Fallback')}
             </p>
             <p className="text-[11px] text-slate-400 mt-1 line-clamp-1">
               Bipartite graph separation

@@ -20,6 +20,7 @@ import {
 import { Student } from '../types';
 import { Card, Button, Input, Select } from '../components/ui';
 import { Modal } from '../components/Modal';
+import { DEPARTMENTS } from '../constants/departments';
 
 interface StudentsProps {
   students: Student[];
@@ -60,7 +61,7 @@ export const Students: React.FC<StudentsProps> = ({
   const [formData, setFormData] = useState({
     reg_no: '',
     name: '',
-    department: 'Computer Science',
+    department: DEPARTMENTS[0] as string,
     section: 'A',
     semester: 4,
     email: ''
@@ -103,7 +104,7 @@ export const Students: React.FC<StudentsProps> = ({
     setFormData({
       reg_no: '',
       name: '',
-      department: departments[0] || 'Computer Science',
+      department: departments[0] || DEPARTMENTS[0],
       section: 'A',
       semester: 4,
       email: ''
@@ -266,7 +267,7 @@ export const Students: React.FC<StudentsProps> = ({
               <Users className="w-4 h-4" />
             </span>
             <span className="text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
-              +12 this sem
+              Roster
             </span>
           </div>
           <p className="text-2xl font-extrabold text-slate-900 font-mono leading-none mb-1">
@@ -282,11 +283,13 @@ export const Students: React.FC<StudentsProps> = ({
               <CheckCircle className="w-4 h-4" />
             </span>
             <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-              97.7% Active
+              {students.length > 0
+                ? `${Math.round((students.filter(s => (s.status || 'Active') === 'Active').length / students.length) * 100)}% Active`
+                : '0% Active'}
             </span>
           </div>
           <p className="text-2xl font-extrabold text-slate-900 font-mono leading-none mb-1">
-            {Math.max(1, Math.round(students.length * 0.98))}
+            {students.filter(s => (s.status || 'Active') === 'Active').length}
           </p>
           <p className="text-xs font-semibold text-slate-700">Eligible / Active</p>
           <p className="text-[11px] text-slate-400 mt-0.5">Cleared exam clearance</p>
@@ -302,7 +305,7 @@ export const Students: React.FC<StudentsProps> = ({
             </span>
           </div>
           <p className="text-2xl font-extrabold text-slate-900 font-mono leading-none mb-1">
-            {departments.length || 5}
+            {departments.length}
           </p>
           <p className="text-xs font-semibold text-slate-700">Departments</p>
           <p className="text-[11px] text-slate-400 mt-0.5">Engineering & Technology</p>
@@ -318,7 +321,7 @@ export const Students: React.FC<StudentsProps> = ({
             </span>
           </div>
           <p className="text-2xl font-extrabold text-slate-900 font-mono leading-none mb-1">
-            {Math.round(students.length * 0.65)}
+            {students.filter(s => s.allocated).length}
           </p>
           <p className="text-xs font-semibold text-slate-700">Allocated in Halls</p>
           <p className="text-[11px] text-slate-400 mt-0.5">Active desk assignments</p>
@@ -427,8 +430,8 @@ export const Students: React.FC<StudentsProps> = ({
                   </td>
                 </tr>
               ) : (
-                paginatedStudents.map((st, idx) => {
-                  const isAllocated = idx % 3 !== 0; // Deterministic allocation indicator for UI visualization
+                paginatedStudents.map((st) => {
+                  const isAllocated = Boolean(st.allocated);
                   return (
                     <tr
                       key={st.id}
@@ -595,11 +598,9 @@ export const Students: React.FC<StudentsProps> = ({
               value={formData.department}
               onChange={(e) => setFormData({ ...formData, department: e.target.value })}
             >
-              <option value="Computer Science">Computer Science</option>
-              <option value="Electronics">Electronics</option>
-              <option value="Information Technology">Information Technology</option>
-              <option value="Mechanical Engineering">Mechanical Engineering</option>
-              <option value="Civil Engineering">Civil Engineering</option>
+              {DEPARTMENTS.map((dept) => (
+                <option key={dept} value={dept}>{dept}</option>
+              ))}
             </Select>
 
             <div className="grid grid-cols-2 gap-2">

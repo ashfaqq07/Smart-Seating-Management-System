@@ -42,14 +42,19 @@ SmartSeat has been redesigned from a generic interface into a SaaS-grade Examina
    - Audit dashboard with Hall utilisation progress bars, department cohort allocation charts, and full audit table.
 
 ### Backend & DSA Engine (C + Python Flask + SQLite)
-1. **C Engine (`backend/c_engine/seat_engine.c`):**
-   - High-performance algorithm implementing 2D Seat Grid Matrix, orthogonal neighbor adjacency validation, and greedy multi-queue section interleaving.
-   - Output structured JSON to stdout.
-2. **Python Fallback Engine (`backend/algorithms/`):**
-   - `seat_graph.py`, `conflict_checker.py`, `greedy_allocation.py`, `student_index.py`, `backtracking.py`.
-   - Automatic graceful fallback if GCC or C binary is not present.
-3. **Automated Unit Tests (`backend/tests/`):**
-   - Tested SeatGraph geometry, orthogonal adjacency, validators, partial allocations, and C engine diagnostics. 19 automated test cases passing.
+1. **Integrated REST API Client (`src/services/api.ts`) & Vite Proxy (`vite.config.ts`):**
+   - Frontend operations for authentication, students CRUD + CSV import/export, examinations CRUD, halls CRUD, seating generation, manual move/swap, saving/deleting arrangements, engine status/preference, and summary reports communicate directly with Flask `/api/*` endpoints via Vite proxy or `VITE_API_BASE_URL`.
+   - Core browser `localStorage` fallback was removed; backend unavailability renders explicit error states and retry controls.
+2. **C Engine (`backend/c_engine/seat_engine.c` + `backend/algorithms/c_engine.py`):**
+   - High-performance C99 allocation engine using tab-delimited stdin parsing (`MAX_STUDENTS=4096`, `STR_LEN=128`), orthogonal neighbor adjacency validation, greedy multi-queue section interleaving, and JSON-escaped stdout (`"student_name"`, `"conflict_reason"`).
+   - Compiled Linux binary (`backend/c_engine/seat_engine`) verified alongside existing Windows binary (`backend/c_engine/seat_engine.exe`).
+3. **Engine Dispatcher (`backend/algorithms/engine.py`):**
+   - Supports `auto`, `c_engine` (strict execution; surfaces error if missing/failing), and `python_fallback` (`GreedyAllocator`), reporting `requested_engine`, `effective_engine`, `fallback_used`, and `fallback_reason`.
+4. **SQLite Schema, Migrations & Validation (`backend/database.py`, `models.py`, `validation.py`):**
+   - Non-destructive `ALTER TABLE` column migrations plus idempotent initial seeding (`188` students, `8` examinations, `6` halls, `1` initial saved arrangement) only when tables are empty.
+   - Server-side allocation validation and orthogonal conflict recomputation (`validate_and_recompute_allocations`) on generate, save, and move/swap.
+5. **Automated Test Suite (`backend/tests/`):**
+   - Covers `SeatGraph`, `ConflictChecker`, validators, `GreedyAllocator`, compiled C binary execution (188 students, long names, special chars), engine dispatcher modes (`auto` / `c_engine` strict / `python_fallback`), additive SQLite migrations, idempotent seeding, CRUD models, and Flask route tests (`test_api.py`).
 
 ---
 
@@ -57,12 +62,12 @@ SmartSeat has been redesigned from a generic interface into a SaaS-grade Examina
 
 | Component | Status | Verification Detail |
 |---|---|---|
-| Frontend Compilation | PASSED | Vite 8 + React 19 + Tailwind v4 compiled with 0 errors via `compile_applet`. |
-| Left Sidebar & Shell | PASSED | Dark navy sidebar, smooth scrolling offset handling, admin profile. |
-| Graphical Desk Grid | PASSED | Responsive desk matrix with real click inspection and color-coded states. |
-| C Engine Source | PASSED | `backend/c_engine/seat_engine.c` with C99 standard structs and memory layout. |
-| Python Test Suite | PASSED | `python3 -m unittest discover -s backend/tests` runs and passes core tests. |
-| CSV Import / Export | PASSED | Both client-side parser and backend `csv_io.py` verified. |
+| C Engine Compilation (`build_c.sh`) | PASSED | Compiled `backend/c_engine/seat_engine` via GCC (`-O3 -std=c99 -Wall -Wextra`) with 0 warnings. |
+| Frontend Typecheck (`tsc --noEmit`) | PASSED | Verified TypeScript strict compilation with 0 errors. |
+| Frontend Production Build (`npm run build`) | PASSED | Vite 8 + React 19 + Tailwind v4 compiled cleanly with 0 errors. |
+| Non-Flask Python & C Engine Tests | PASSED | `24` tests in `backend/tests/` passed (`SeatGraph`, validators, allocation, compiled C binary, dispatcher modes, SQLite migrations & models on temp DBs). |
+| Flask HTTP Endpoint Tests (`test_api.py`) | SKIPPED IN CONTAINER | Flask is not installed in the Linux build container (`skipped=4` -> run on Windows after `pip install -r backend/requirements.txt`). |
+| Live Browser-to-Flask E2E | UNVERIFIED IN CONTAINER | Requires running both Flask and Vite dev servers locally on Windows (`run_app.bat`). |
 
 ---
 
@@ -70,14 +75,18 @@ SmartSeat has been redesigned from a generic interface into a SaaS-grade Examina
 
 ### Prerequisites
 - Node.js (v18+) and npm
-- Python 3.10+
-- (Optional for C binary) GCC via MSYS2 or MinGW-w64
+- Python 3.10+ with `pip`
+- (Optional for recompiling C binary) GCC via MSYS2 or MinGW-w64
 
 ### Launch Instructions
 1. Open the project root folder in PowerShell or Command Prompt.
-2. Double-click or execute:
+2. Execute:
    ```cmd
    run_app.bat
    ```
-   This will automatically compile `seat_engine.exe` (if GCC is installed), install Python requirements, launch the Flask API on port 5000, and launch the Vite dashboard on port 3000.
-3. Open your browser at `http://localhost:3000`.
+   This compiles `seat_engine.exe` (if GCC is installed), installs `backend\requirements.txt`, launches Flask on port `5000`, and starts Vite on port `3000` (proxying `/api` to `http://127.0.0.1:5000`).
+3. Verify the full Flask + HTTP test suite on Windows:
+   ```cmd
+   python -m unittest discover -s backend/tests -v
+   ```
+4. Open `http://localhost:3000` in your browser. *(Note: Static Netlify deployment hosts only the built React frontend unless `VITE_API_BASE_URL` points to a hosted Flask backend with matching `CORS_ORIGIN`.)*

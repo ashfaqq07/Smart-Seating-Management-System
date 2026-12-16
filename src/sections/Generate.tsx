@@ -26,10 +26,11 @@ import {
   Save,
   BookmarkCheck
 } from 'lucide-react';
-import { Examination, Hall, Student, SeatingArrangement, EngineStatus, SeatAllocation } from '../types';
+import { Examination, Hall, Student, SeatingArrangement, EngineStatus, EngineMode, SeatAllocation } from '../types';
 import { Card, Button, StatusIndicator } from '../components/ui';
 import { SeatGrid } from '../components/SeatGrid';
 import { Modal } from '../components/Modal';
+import { normalizeDepartment } from '../constants/departments';
 
 interface GenerateProps {
   exams: Examination[];
@@ -39,7 +40,7 @@ interface GenerateProps {
   engineStatus: EngineStatus | null;
   onGenerate: (examId: string, hallId: string) => Promise<{ success: boolean; arrangement?: SeatingArrangement; error?: string }>;
   onDeleteArrangement: (examId: string) => Promise<boolean>;
-  onSetEnginePreference: (engine: 'c_engine' | 'python_fallback') => Promise<void>;
+  onSetEnginePreference: (engine: EngineMode) => Promise<void>;
   onMoveOrSwapSeat?: (examId: string, fromSeatKey: string, toSeatKey: string) => Promise<any>;
   onSaveArrangement?: (examId: string, arrangement: SeatingArrangement) => Promise<{ success: boolean; arrangement?: SeatingArrangement; error?: string }>;
   onSaveReset?: (examId: string) => Promise<{ success: boolean; error?: string }>;
@@ -116,13 +117,13 @@ export const Generate: React.FC<GenerateProps> = ({
     return arrangements.find(a => a && a.exam_id === currentExam.id);
   }, [arrangements, currentExam]);
 
-  // Eligible students for the current exam (by department and semester)
+  // Eligible students for the current exam (by normalized department and semester)
   const eligibleStudents = useMemo(() => {
     if (!currentExam) return [];
+    const examDept = normalizeDepartment(currentExam.department);
     return students.filter(
-      s => s && (s.department.trim().toLowerCase() === currentExam.department.trim().toLowerCase() ||
-                 (currentExam.department.toUpperCase() === 'CSE' && (s.department.toUpperCase() === 'CSE' || s.department.toUpperCase().includes('COMPUTER')))) &&
-           (!currentExam.semester || s.semester === currentExam.semester)
+      s => s && normalizeDepartment(s.department) === examDept &&
+           (!currentExam.semester || Number(s.semester) === Number(currentExam.semester))
     );
   }, [students, currentExam]);
 
@@ -392,11 +393,13 @@ export const Generate: React.FC<GenerateProps> = ({
     ];
 
     Object.entries(activeDisplayArrangement.allocations).forEach(([seatKey, a]) => {
-      const [r, c] = seatKey.split('-');
+      const m = seatKey.match(/^R(\d+)-C(\d+)$/);
+      const rowNum = a.row || (m ? parseInt(m[1], 10) : 0);
+      const colNum = a.col || (m ? parseInt(m[2], 10) : 0);
       rows.push([
         seatKey,
-        `Row ${parseInt(r, 10) + 1}`,
-        `Col ${parseInt(c, 10) + 1}`,
+        `Row ${rowNum}`,
+        `Col ${colNum}`,
         a.reg_no,
         a.student_name,
         a.department,
@@ -450,11 +453,26 @@ export const Generate: React.FC<GenerateProps> = ({
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50/80 border border-blue-200/80 text-blue-700 text-xs font-semibold">
             <Cpu className="w-4 h-4 text-blue-600" />
-            <span>Algorithm: {engineStatus?.active_engine === 'c_engine' ? 'C Binary (GCC -O3)' : 'Python DSA Fallback'}</span>
+            <span>
+              Engine:{' '}
+              {activeDisplayArrangement?.engine_used ||
+                engineStatus?.active_engine_label ||
+                (engineStatus?.active_engine === 'c_engine' ? 'C Binary (GCC -O3)' : 'Python DSA Fallback')}
+            </span>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            Engine Online
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border ${
+              engineStatus?.ready === false
+                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            }`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                engineStatus?.ready === false ? 'bg-rose-500' : 'bg-emerald-500'
+              }`}
+            />
+            {engineStatus?.ready === false ? 'C Binary Unavailable' : 'Engine Online'}
           </span>
         </div>
       </div>

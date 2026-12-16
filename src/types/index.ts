@@ -28,15 +28,15 @@ export interface Examination {
   code: string;
   subject?: string;
   date: string; // YYYY-MM-DD
-  start_time: string; // HH:MM
-  end_time: string; // HH:MM
+  start_time: string; // HH:MM or HH:MM AM/PM
+  end_time: string; // HH:MM or HH:MM AM/PM
   duration?: string;
   department: string;
   semester: number;
   eligible_count?: number;
   allocated_halls?: string;
   has_arrangement?: boolean;
-  reserved_hall_id?: string;
+  reserved_hall_id?: string | null;
   status: 'scheduled' | 'completed' | 'in_progress' | 'upcoming';
 }
 
@@ -57,7 +57,7 @@ export interface Hall {
 }
 
 export interface SeatAllocation {
-  seat_id: string; // e.g. "R1-C1" or "H101-R1-C1"
+  seat_id: string; // e.g. "R1-C1"
   row: number;
   col: number;
   student_id: string;
@@ -66,8 +66,10 @@ export interface SeatAllocation {
   department: string;
   section: string;
   is_conflict?: boolean;
-  conflict_reason?: string;
+  conflict_reason?: string | null;
 }
+
+export type EngineMode = 'auto' | 'c_engine' | 'python_fallback';
 
 export interface SeatingArrangement {
   id: string;
@@ -83,19 +85,27 @@ export interface SeatingArrangement {
   blocked_count: number;
   conflict_count: number;
   completion_pct: number;
-  engine_used: 'C Engine (Compiled GCC)' | 'Python Greedy Fallback';
+  engine_used: 'C Engine (Compiled GCC)' | 'Python Greedy Fallback' | string;
+  requested_engine?: EngineMode;
+  effective_engine?: 'c_engine' | 'python_fallback';
+  fallback_used?: boolean;
+  fallback_reason?: string;
   execution_time_ms: number;
   allocations: Record<string, SeatAllocation>; // key: "R{row}-C{col}"
   unassigned_students: Student[];
   is_saved?: boolean;
   has_unsaved_changes?: boolean;
-  saved_at?: string;
+  saved_at?: string | null;
 }
 
 export interface EngineStatus {
   c_engine_available: boolean;
   compiler_found: boolean;
+  preferred_engine?: EngineMode;
   active_engine: 'c_engine' | 'python_fallback';
+  effective_engine?: 'c_engine' | 'python_fallback' | 'unavailable';
+  ready?: boolean;
+  status_message?: string;
   active_engine_label: string;
   algorithm_name: string;
   time_complexity: string;

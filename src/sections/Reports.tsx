@@ -91,7 +91,7 @@ export const Reports: React.FC<ReportsProps> = ({
       'Course Code,Exam Title,Department,Semester,Date,Status,Allocated Count,Conflicts',
       ...exams.map((e) => {
         const arr = arrangements.find((a) => a && a.exam_id === e?.id);
-        return `"${e?.code || ''}","${e?.name || ''}","${e?.department || ''}",${e?.semester || 1},"${e?.date || ''}","${arr ? arr.status : 'Pending'}",${arr ? arr.allocated_count : 0},0`;
+        return `"${e?.code || ''}","${e?.name || ''}","${e?.department || ''}",${e?.semester || 1},"${e?.date || ''}","${arr ? arr.status : 'Pending'}",${arr ? arr.allocated_count : 0},${arr ? arr.conflict_count : 0}`;
       }),
       '',
       '--- Hall Capacity Breakdown ---',
@@ -188,7 +188,7 @@ export const Reports: React.FC<ReportsProps> = ({
             </span>
           </div>
           <p className="text-2xl font-extrabold text-slate-900 font-mono leading-none mb-1">
-            {stats.saved_arrangements || arrangements.length}
+            {stats.saved_arrangements}
           </p>
           <p className="text-xs font-semibold text-slate-700">Generated Reports</p>
           <p className="text-[11px] text-slate-400 mt-0.5">Ready for print & export</p>
@@ -204,7 +204,7 @@ export const Reports: React.FC<ReportsProps> = ({
             </span>
           </div>
           <p className="text-2xl font-extrabold text-slate-900 font-mono leading-none mb-1">
-            {stats.allocated_seats || students.length}
+            {stats.allocated_seats}
           </p>
           <p className="text-xs font-semibold text-slate-700">Total Seated Students</p>
           <p className="text-[11px] text-slate-400 mt-0.5">Verified desk placements</p>
@@ -216,30 +216,46 @@ export const Reports: React.FC<ReportsProps> = ({
               <TrendingUp className="w-4 h-4" />
             </span>
             <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200">
-              Optimal
+              Live
             </span>
           </div>
           <p className="text-2xl font-extrabold text-slate-900 font-mono leading-none mb-1">
-            89.4%
+            {totalNetSeats > 0
+              ? `${Math.min(100, Math.round((stats.allocated_seats / totalNetSeats) * 1000) / 10)}%`
+              : '0%'}
           </p>
           <p className="text-xs font-semibold text-slate-700">Avg Hall Utilization</p>
-          <p className="text-[11px] text-slate-400 mt-0.5">High venue density</p>
+          <p className="text-[11px] text-slate-400 mt-0.5">Allocated vs usable capacity</p>
         </Card>
 
         <Card className="p-4 bg-white border border-slate-200/90 rounded-xl">
           <div className="flex items-center justify-between mb-2">
-            <span className="w-9 h-9 rounded-lg flex items-center justify-center bg-teal-50 text-teal-600 border border-teal-200">
-              <CheckCircle className="w-4 h-4" />
+            <span className={`w-9 h-9 rounded-lg flex items-center justify-center border ${
+              stats.seating_conflicts > 0
+                ? 'bg-amber-50 text-amber-600 border-amber-200'
+                : 'bg-teal-50 text-teal-600 border-teal-200'
+            }`}>
+              {stats.seating_conflicts > 0 ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle className="w-4 h-4" />}
             </span>
-            <span className="text-[10px] font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200">
-              Clean
+            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+              stats.seating_conflicts > 0
+                ? 'text-amber-700 bg-amber-50 border-amber-200'
+                : 'text-teal-700 bg-teal-50 border-teal-200'
+            }`}>
+              {stats.seating_conflicts > 0 ? 'Review' : 'Clean'}
             </span>
           </div>
-          <p className="text-2xl font-extrabold text-teal-700 font-mono leading-none mb-1">
-            0
+          <p className={`text-2xl font-extrabold font-mono leading-none mb-1 ${
+            stats.seating_conflicts > 0 ? 'text-amber-700' : 'text-teal-700'
+          }`}>
+            {stats.seating_conflicts}
           </p>
           <p className="text-xs font-semibold text-slate-700">Audit Conflicts</p>
-          <p className="text-[11px] text-teal-600 mt-0.5 font-medium">100% Conflict-Free</p>
+          <p className={`text-[11px] mt-0.5 font-medium ${
+            stats.seating_conflicts > 0 ? 'text-amber-600' : 'text-teal-600'
+          }`}>
+            {stats.seating_conflicts > 0 ? 'Spacing alerts detected' : '100% Conflict-Free'}
+          </p>
         </Card>
       </div>
 
@@ -302,10 +318,10 @@ export const Reports: React.FC<ReportsProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
           {halls.map((hall) => {
             const arr = arrangements.find((a) => a && a.hall_id === hall.id);
-            const allocated = arr ? arr.allocated_count : Math.min(hall.capacity, Math.round(hall.capacity * 0.85));
+            const allocated = arr ? arr.allocated_count : 0;
             const blocked = hall.blocked_seats?.length || 0;
-            const usable = hall.capacity - blocked;
-            const pct = Math.min(100, Math.round((allocated / (usable || 1)) * 100));
+            const usable = Math.max(0, hall.capacity - blocked);
+            const pct = usable > 0 ? Math.min(100, Math.round((allocated / usable) * 100)) : 0;
 
             return (
               <div key={hall.id} className="space-y-1.5 p-3 rounded-lg bg-slate-50/70 border border-slate-200/70">
@@ -382,26 +398,33 @@ export const Reports: React.FC<ReportsProps> = ({
                   return (
                     <tr key={arr.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3 px-4 font-mono font-bold text-blue-700">
-                        {exam?.code || 'CS401'}
+                        {exam?.code || arr.exam_id}
                       </td>
                       <td className="py-3 px-4">
-                        <span className="font-bold text-slate-900">{exam?.name || 'Computer Science Examination'}</span>
-                        <span className="text-[11px] text-slate-500 block">{exam?.department || 'Engineering'}</span>
+                        <span className="font-bold text-slate-900">{exam?.name || arr.exam_name}</span>
+                        <span className="text-[11px] text-slate-500 block">{exam?.department || '—'}</span>
                       </td>
                       <td className="py-3 px-4 text-slate-700 font-medium">
-                        {hall?.name || 'Main Auditorium'}
+                        {hall?.name || arr.hall_name}
                       </td>
                       <td className="py-3 px-4 text-center font-mono font-bold text-slate-900">
-                        {arr.allocated_count} / {hall?.capacity || 60}
+                        {arr.allocated_count} / {hall?.capacity || arr.total_seats}
                       </td>
                       <td className="py-3 px-4 text-slate-600">
-                        {exam?.date || '2025-05-14'}
+                        {exam?.date || arr.created_at?.split('T')[0] || '—'}
                       </td>
                       <td className="py-3 px-4 text-center">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                          Verified
-                        </span>
+                        {arr.conflict_count > 0 ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                            <AlertTriangle className="w-3 h-3 text-amber-500" />
+                            {arr.conflict_count} Conflict{arr.conflict_count > 1 ? 's' : ''}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                            Verified
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-right">
                         <button
