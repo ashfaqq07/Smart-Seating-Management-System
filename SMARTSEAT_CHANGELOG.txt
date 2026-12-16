@@ -1,0 +1,273 @@
+================================================================================
+SMARTSEAT - EXAMINATION SEATING MANAGEMENT SYSTEM
+COMPLETE INTEGRATION, REPAIR & DELIVERY CHANGELOG
+Generated: 2026-12-15
+================================================================================
+
+1. EXECUTIVE SUMMARY
+--------------------------------------------------------------------------------
+SmartSeat was repaired from a partially disconnected state (where the React
+frontend relied on browser-local storage and Vite proxied /api/* to an inactive
+port 5000) into an integrated full-stack system backed by SQLite, Python
+validation/allocation models, and the compiled GCC C seating engine.
+
+All existing UI layouts, Tailwind styling, Windows launcher scripts
+(build_c.bat, run_app.bat), and Flask routes (backend/app.py, backend/routes/*)
+were preserved. In addition, an Express + Vite full-stack server (server.ts)
+and pure-Python stdlib bridge (backend/bridge.py) were added so the application
+runs seamlessly on port 3000 in environments where Flask is not installed, while
+still supporting standalone Flask execution on port 5000.
+
+
+2. COMPLETE FILE INVENTORY (ADDED, MODIFIED, DELETED)
+--------------------------------------------------------------------------------
+ADDED FILES:
+- .env.example
+    Documents VITE_API_BASE_URL, VITE_API_PROXY_TARGET, CORS_ORIGIN, and
+    PREFERRED_ENGINE configuration options.
+- backend/seed_data.py
+    Canonical department names, aliases (normalize_department), 8 seed exams,
+    6 seed halls, and 188 academic students extracted from mockStudents.ts.
+- backend/bridge.py
+    Pure-Python stdlib JSON dispatcher wrapping database.py, models.py,
+    validation.py, csv_io.py, seed_data.py, and algorithms/engine.py so /api/*
+    works without requiring Flask to be installed.
+- backend/c_engine/seat_engine
+    Compiled Linux x86_64 C99 ELF binary built with GCC -O3 via build_c.sh
+    (Windows backend/c_engine/seat_engine.exe was preserved intact).
+- backend/tests/test_integration_core.py
+    Unit and integration tests covering compiled C binary execution, strict vs
+    auto vs python_fallback dispatcher behavior, non-destructive SQLite
+    additive migrations, idempotent seeding, validation, CSV parsing, and
+    backend.bridge.dispatch_request end-to-end flows.
+- server.ts
+    Express 4 entry point listening on port 3000, mounting Vite middleware in
+    dev (serving dist/ in production), serving /api/* via backend/bridge.py,
+    and signing HMAC session cookies + Bearer tokens.
+- SMARTSEAT_CHANGELOG.txt
+    This changelog file.
+
+MODIFIED FILES:
+- backend/c_engine/seat_engine.c
+    Expanded STR_LEN (64 -> 128), MAX_STUDENTS (1000 -> 4096), line buffer
+    (256 -> 1024); replaced strtok comma splitting with non-collapsing tab-
+    delimited field splitting (keeping comma fallback for manual CLI use);
+    added safe_copy and print_json_escaped; updated JSON keys to output
+    "student_name" and "conflict_reason".
+- backend/algorithms/c_engine.py
+    Added os.X_OK executability validation, tab-delimited field sanitization,
+    run_c_engine_detailed() returning structured (result, error) diagnostics,
+    and "student_name" normalization.
+- backend/algorithms/engine.py
+    Added VALID_ENGINE_MODES ("auto", "c_engine", "python_fallback"),
+    normalize_engine_mode(), strict flag on allocate_seating() (raising
+    RuntimeError when preferred_engine="c_engine" and strict=True if C fails),
+    fallback tracking (requested_engine, effective_engine, fallback_used,
+    fallback_reason), and enhanced get_engine_diagnostics().
+- backend/config.py
+    Added OS-aware BINARY_NAME ("seat_engine.exe" on Windows, "seat_engine" on
+    POSIX), PREFERRED_ENGINE, CORS_ORIGIN, and TESTING=False.
+- backend/database.py
+    Added app_settings table, non-destructive _ensure_columns() ALTER TABLE
+    migrations, idempotent seed_default_data() (only populates when students,
+    examinations, and halls are all empty), and SQLite timeout=15.0,
+    PRAGMA busy_timeout=15000, PRAGMA journal_mode=WAL.
+- backend/models.py
+    Added SettingsModel; updated StudentModel, ExaminationModel, HallModel, and
+    SeatingArrangementModel for new schema columns, uppercase/department
+    normalization, pruning out-of-bounds blocked_seats on resize, and
+    enriching exam/hall reservation metadata.
+- backend/validation.py
+    Added _parse_time_to_minutes() handling both 12-hour AM/PM and 24-hour
+    times; added validate_and_recompute_allocations() using SeatGraph and
+    ConflictChecker.
+- backend/csv_io.py
+    Updated parse_students_csv() for header-aware parsing, email column support,
+    and canonical department normalization.
+- backend/app.py
+    Added non-test seed_default_data() call on startup and configurable
+    CORS_ORIGIN response headers with Access-Control-Allow-Credentials.
+- backend/routes/engine.py
+    Added POST/PUT /api/engine/preference and live engine diagnostics payload.
+- backend/routes/seating.py
+    Wired strict C execution when preferred_engine="c_engine", server-side
+    validation & conflict recomputation, POST /api/seating/move-swap, and
+    saved vs draft hall reservation checks.
+- backend/routes/reports.py
+    Computed saved_arrangements strictly from arrangements with is_saved=True.
+- backend/smartseat.sqlite
+    Non-destructively migrated and seeded on server startup with initial data
+    (188 students, 8 exams, 6 halls, 1 initial saved arrangement, 1 setting).
+- backend/tests/test_api.py
+    Expanded Flask HTTP tests to cover auth, engine preference, seating
+    generation, move/swap, save, summary, and arrangement deletion.
+- package.json
+    Updated "dev" to "tsx server.ts" and added "start": "node server.ts".
+- vite.config.ts
+    Removed hardcoded fallback proxy to 127.0.0.1:5000 (now only proxies /api
+    if VITE_API_PROXY_TARGET is explicitly provided).
+- src/types/index.ts
+    Added EngineMode, fallback metadata fields, and updated EngineStatus and
+    SeatingArrangement types.
+- src/services/api.ts
+    Removed all localStorage/smartSeatStore data fallback logic; wired every
+    method to /api/* endpoints via fetch with clear error handling and
+    sessionStorage Bearer token forwarding alongside HttpOnly cookies.
+- src/App.tsx
+    Removed smartSeatStore; added startup /api/auth/me check, refreshAllData(),
+    backendError banner + retry button, and fallback notification toasts.
+- src/components/EngineModal.tsx, Header.tsx, Sidebar.tsx
+    Added 3-mode engine selector (auto, c_engine strict, python_fallback) and
+    binary availability badges.
+- src/sections/Generate.tsx, Students.tsx, Exams.tsx, Halls.tsx, Overview.tsx,
+  Reports.tsx
+    Connected UI sections directly to backend data, fixed CSV export row/col
+    fields and department normalization, and replaced synthetic metrics with
+    real database-backed calculations.
+- README.md & SMARTSEAT_HANDOVER.md
+    Updated architecture, engine modes, verification status, Windows instructions,
+    and static Netlify hosting note.
+
+DELETED FILES:
+- None. (0 files deleted. Legacy src/services/store.ts and
+  src/services/mockStudents.ts remain unused with zero runtime imports.)
+
+
+3. BUGS IDENTIFIED, ROOT CAUSES & FIXES
+--------------------------------------------------------------------------------
+Bug 1: Frontend disconnected from Flask/SQLite (browser-only state)
+  Root Cause: src/services/api.ts delegated CRUD, auth, and seating allocation
+  to src/services/store.ts (in-memory + localStorage).
+  Fix: Replaced store calls in src/services/api.ts and src/App.tsx with real
+  HTTP requests to /api/* endpoints backed by SQLite, displaying explicit error
+  banners and retry controls when requests fail.
+
+Bug 2: Runtime error "[vite] http proxy error: /api/auth/me - ECONNREFUSED
+127.0.0.1:5000"
+  Root Cause: vite.config.ts forwarded /api/* to 127.0.0.1:5000, where no
+  backend process runs during Vite-only preview (and Flask is absent in the
+  container). Additionally, server.ts initially used Express 5 wildcard syntax
+  ("/api/*splat") on Express 4.21.2, causing /api/* requests to fall through to
+  Vite's SPA HTML fallback.
+  Fix: Added server.ts (Express 4 "/api/*" + Vite middleware on port 3000)
+  calling backend/bridge.py (pure Python stdlib + SQLite + C engine), and
+  removed the hardcoded 127.0.0.1:5000 default proxy from vite.config.ts.
+
+Bug 3: C engine name/department truncation, comma corruption & schema mismatch
+  Root Cause: seat_engine.c had STR_LEN=64 (truncating 77-char CSE names),
+  MAX_STUDENTS=1000, strtok(",") collapsing consecutive empty fields and
+  splitting names containing commas, and emitted "name" instead of
+  "student_name". c_engine.py checked file existence without os.X_OK.
+  Fix: Switched IPC to tab-delimited stdin + JSON-escaped stdout, raised limits
+  (STR_LEN=128, MAX_STUDENTS=4096), emitted "student_name" and "conflict_reason",
+  added os.X_OK check and run_c_engine_detailed() diagnostics.
+
+Bug 4: Engine selection lacked strict mode
+  Root Cause: Selecting "c_engine" silently fell back to Python without telling
+  the caller when the binary was absent or failed.
+  Fix: Added strict mode in allocate_seating(): "c_engine" fails loudly if
+  the binary is missing/unexecutable; "auto" falls back cleanly and reports
+  fallback_used + fallback_reason; "python_fallback" invokes GreedyAllocator.
+
+Bug 5: 12-hour AM/PM time validation failure & CSV export bug
+  Root Cause: String comparison rejected valid times like "09:30 AM" vs
+  "01:30 PM", and Generate.tsx exported row/col from wrong property paths.
+  Fix: Added _parse_time_to_minutes() in validation.py and fixed Generate.tsx
+  CSV export to use seat allocation row/col coordinates.
+
+
+4. FINAL ARCHITECTURE & DATA FLOW
+--------------------------------------------------------------------------------
+Runtime Path (Single-Port Full Stack - AI Studio / server.ts):
+  [React SPA (port 3000)]
+       |  fetch('/api/*', credentials: 'include' + Bearer token)
+       v
+  [Express 4 Server (server.ts, port 3000)]
+       |-- Vite Middleware (dev) / Static dist/ (prod)
+       |-- /api/* -> spawns Python 3 (-B -m backend.bridge)
+                         |
+                         +--> SQLite3 (backend/smartseat.sqlite, WAL mode)
+                         +--> Validators & CSV Parser (validation.py, csv_io.py)
+                         +--> Engine Dispatcher (algorithms/engine.py)
+                                   |-- auto / c_engine --> seat_engine (C99 GCC)
+                                   |-- auto fallback / python_fallback --> GreedyAllocator
+
+Optional Standalone Flask Path (Windows / Python environments with Flask):
+  [Flask App (backend/app.py, port 5000)]
+       |  CORS enabled via CORS_ORIGIN; Blueprints in backend/routes/*
+       +--> Shares identical database.py, models.py, engine.py, smartseat.sqlite.
+
+
+5. ENVIRONMENT VARIABLES & WINDOWS 11 SETUP / RUN INSTRUCTIONS
+--------------------------------------------------------------------------------
+Environment Variables (.env.example):
+- PORT=3000                     Express/Vite server port (default: 3000)
+- SMARTSEAT_DB=...              Override SQLite file path (default: backend/smartseat.sqlite)
+- C_ENGINE_PATH=...             Override C binary path (default: seat_engine.exe on Win, seat_engine on POSIX)
+- PREFERRED_ENGINE=auto         Default engine mode: auto | c_engine | python_fallback
+- PYTHON_BIN=python             Optional override for Python executable used by server.ts
+- SESSION_SECRET=...            HMAC secret for signing auth sessions in server.ts
+- VITE_API_BASE_URL=            Optional external API origin for split static hosting (leave empty for same-origin)
+- VITE_API_PROXY_TARGET=        Optional Flask proxy URL if running Vite standalone against Flask on :5000
+- CORS_ORIGIN=                  Allowed origin(s) for Flask CORS when frontend is hosted separately
+
+Windows 11 Setup & Run Instructions:
+1. Prerequisites:
+   - Node.js v18+ (tested with v22) and npm
+   - Python 3.10+ with pip
+   - (Optional for recompiling C binary) MinGW-w64 / MSYS2 GCC in PATH
+2. Recompile C Engine (if modifying C source):
+     build_c.bat
+3. Install Frontend & Python Dependencies:
+     npm install
+     python -m pip install -r backend\requirements.txt
+4. Run Full-Stack Server (Recommended single-port Express + Vite + Python/C/SQLite):
+     npm run dev
+   Open http://localhost:3000 in your browser.
+   (Alternatively, run_app.bat launches both Flask on :5000 and npm run dev on :3000.)
+5. Run Full Test Suite (including Flask HTTP tests on Windows):
+     python -m unittest discover -s backend/tests -v
+6. Typecheck & Build Frontend:
+     npx tsc --noEmit
+     npm run build
+
+
+6. TESTS & BUILDS EXECUTED (ACTUAL RESULTS IN BUILD CONTAINER)
+--------------------------------------------------------------------------------
+1. C Engine Build (bash build_c.sh):
+   - Status: PASSED (0 warnings with -O3 -std=c99 -Wall -Wextra)
+2. Python Unit & Integration Suite
+   (PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s backend/tests -v):
+   - Total: 32 tests | Passed: 25 | Failed: 0 | Skipped: 7
+   - Passed (25): test_allocation (4), test_seat_graph (4), test_validator (4),
+     test_c_engine (2), test_integration_core (11 covering compiled C binary on
+     188 students & special chars, strict/auto/python_fallback modes, SQLite
+     migrations/seeding/models, CSV parsing, and backend.bridge end-to-end flow).
+   - Skipped (7): backend/tests/test_api.py (skipped because Flask is not
+     installed in the Linux build container).
+3. TypeScript Check (npx tsc --noEmit):
+   - Status: PASSED (0 errors)
+4. Production Vite Build (npm run build):
+   - Status: PASSED (dist/ compiled cleanly)
+5. Live Express Server HTTP Verification (http://127.0.0.1:3000):
+   - GET /api/health -> HTTP 200 JSON
+   - GET /api/auth/me (unauthenticated) -> HTTP 401 JSON (expected)
+   - GET /api/engine/status -> HTTP 200 ("C Engine (Compiled GCC)" active)
+   - GET /api/reports/summary -> HTTP 200 (188 students, 8 exams, 6 halls, 1 saved)
+
+
+7. REMAINING LIMITATIONS & UNVERIFIED FUNCTIONALITY
+--------------------------------------------------------------------------------
+- Flask HTTP Tests (backend/tests/test_api.py): Skipped (7 tests) in this Linux
+  container due to missing flask/pip packages; run on Windows after
+  `pip install -r backend\requirements.txt`.
+- Windows-Specific Execution: seat_engine.exe was preserved rather than rebuilt
+  (Linux container compiles ELF binary only); build_c.bat and run_app.bat have
+  not been executed on a live Windows 11 host here.
+- Interactive Browser Click-Through: Full end-to-end UI interaction across
+  login, CRUD modals, and graphical drag/click seat swapping was verified at the
+  API/typecheck/build level rather than manual browser click-through.
+- Netlify Static Hosting: Deploying dist/ alone to Netlify serves only static
+  frontend assets; full-stack operations require a hosted backend server
+  configured via VITE_API_BASE_URL and CORS_ORIGIN.
+================================================================================

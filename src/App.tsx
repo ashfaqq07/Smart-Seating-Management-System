@@ -1,6 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { api } from './services/api';
-import { Student, Examination, Hall, SeatingArrangement, EngineStatus, SystemStats, User } from './types';
+import {
+  Student,
+  Examination,
+  Hall,
+  SeatingArrangement,
+  EngineStatus,
+  EngineMode,
+  SystemStats,
+  User,
+} from './types';
 import { Sidebar, SectionId } from './components/Sidebar';
 import { Header } from './components/Header';
 import { ToastContainer, ToastMessage } from './components/Toast';
@@ -13,12 +22,21 @@ import { Exams } from './sections/Exams';
 import { Halls } from './sections/Halls';
 import { Generate } from './sections/Generate';
 import { Reports } from './sections/Reports';
+import { AlertCircle, RefreshCw } from 'lucide-react';
 
-import { smartSeatStore } from './services/store';
+const EMPTY_STATS: SystemStats = {
+  total_students: 0,
+  scheduled_examinations: 0,
+  examination_halls: 0,
+  allocated_seats: 0,
+  seating_conflicts: 0,
+  saved_arrangements: 0,
+};
 
 export default function App() {
-  // Authentication State: check for logged-in user in session/localStorage
-  const [currentUser, setCurrentUser] = useState<User | null>(() => smartSeatStore.getCurrentUser());
+  // Authentication State (backed by Flask /api/auth/* session)
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
   const [authView, setAuthView] = useState<'login' | 'register'>('login');
   const [authSuccessMessage, setAuthSuccessMessage] = useState<string | null>(null);
 
@@ -27,40 +45,48 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [isEngineModalOpen, setIsEngineModalOpen] = useState(false);
 
-  // Core Data State - initialize eagerly from store so first render is never blank or undefined
-  const [stats, setStats] = useState<SystemStats>(() => smartSeatStore.getStats());
-  const [students, setStudents] = useState<Student[]>(() => smartSeatStore.getStudents());
-  const [exams, setExams] = useState<Examination[]>(() => smartSeatStore.getExaminations());
-  const [halls, setHalls] = useState<Hall[]>(() => smartSeatStore.getHalls());
-  const [arrangements, setArrangements] = useState<SeatingArrangement[]>(() => smartSeatStore.getAllArrangements());
-  const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(() => smartSeatStore.getEngineStatus());
+  // Core Data State (sourced from Flask + SQLite)
+  const [stats, setStats] = useState<SystemStats>(EMPTY_STATS);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [exams, setExams] = useState<Examination[]>([]);
+  const [halls, setHalls] = useState<Hall[]>([]);
+  const [arrangements, setArrangements] = useState<SeatingArrangement[]>([]);
+  const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
+  const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
+  const [backendError, setBackendError] = useState<string | null>(null);
 
   // Navigation target for generate seating
   const [targetExamForGenerate, setTargetExamForGenerate] = useState<string | undefined>(undefined);
 
-  const showToast = (type: 'success' | 'error' | 'info', title: string, message?: string) => {
-    const id = `toast-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-    setToasts((prev) => [...prev, { id, type, title, message }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
-  };
+  const showToast = useCallback(
+    (type: 'success' | 'error' | 'info', title: string, message?: string) => {
+      const id = `toast-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+      setToasts((prev) => [...prev, { id, type, title, message }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 4500);
+    },
+    []
+  );
 
   const dismissToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  // Load initial data
-  const refreshAllData = async () => {
+  // Load all data from Flask backend
+  const refreshAllData = useCallback(async () => {
+    setIsLoadingData(true);
+    setBackendError(null);
     try {
-      const [allStats, allStudents, allExams, allHalls, allArrangements, engStatus] = await Promise.all([
-        api.getStats(),
-        api.getStudents(),
-        api.getExaminations(),
-        api.getHalls(),
-        api.getAllArrangements(),
-        api.getEngineStatus()
-      ]);
+      const [allStats, allStudents, allExams, allHalls, allArrangements, engStatus] =
+        await Promise.all([
+          api.getStats(),
+          api.getStudents(),
+          api.getExaminations(),
+          api.getHalls(),
+          api.getAllArrangements(),
+          api.getEngineStatus(),
+        ]);
 
       setStats(allStats);
       setStudents(allStudents);
@@ -68,15 +94,38 @@ export default function App() {
       setHalls(allHalls);
       setArrangements(allArrangements);
       setEngineStatus(engStatus);
-    } catch (err) {
-      console.error('Failed to load initial data:', err);
-      showToast('error', 'Network Error', 'Could not sync application data.');
+    } catch (err: any) {
+      const msg = err?.message || 'Could not sync application data from Flask backend.';
+      console.error('Failed to load backend data:', err);
+      setBackendError(msg);
+      showToast('error', 'Backend Connection Error', msg);
+    } finally {
+      setIsLoadingData(false);
     }
-  };
+  }, [showToast]);
 
+  // Verify existing Flask session on mount
   useEffect(() => {
-    refreshAllData();
-  }, []);
+    let mounted = true;
+    (async () => {
+      try {
+        const user = await api.getCurrentUser();
+        if (!mounted) return;
+        setCurrentUser(user);
+        if (user) {
+          await refreshAllData();
+        }
+      } catch (err: any) {
+        if (!mounted) return;
+        setBackendError(err?.message || 'Unable to verify backend session.');
+      } finally {
+        if (mounted) setIsAuthChecking(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [refreshAllData]);
 
   // Section navigation handler
   const handleNavigate = (sectionId: SectionId) => {
@@ -85,10 +134,11 @@ export default function App() {
   };
 
   // Authentication Handlers
-  const handleLoginSuccess = (user: User) => {
+  const handleLoginSuccess = async (user: User) => {
     setCurrentUser(user);
     setAuthSuccessMessage(null);
     showToast('success', `Welcome back, ${user.name}!`, 'Signed into SmartSeat Administration.');
+    await refreshAllData();
   };
 
   const handleRegisterSuccess = (message: string) => {
@@ -97,11 +147,19 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    await api.logout();
-    setCurrentUser(null);
-    setAuthSuccessMessage(null);
-    setAuthView('login');
-    showToast('info', 'Signed Out', 'You have been securely logged out.');
+    try {
+      await api.logout();
+    } finally {
+      setCurrentUser(null);
+      setStudents([]);
+      setExams([]);
+      setHalls([]);
+      setArrangements([]);
+      setStats(EMPTY_STATS);
+      setAuthSuccessMessage(null);
+      setAuthView('login');
+      showToast('info', 'Signed Out', 'You have been securely logged out.');
+    }
   };
 
   // --- Student operations ---
@@ -122,11 +180,16 @@ export default function App() {
   };
 
   const handleDeleteStudent = async (id: string) => {
-    const ok = await api.deleteStudent(id);
-    if (ok) {
-      await refreshAllData();
+    try {
+      const ok = await api.deleteStudent(id);
+      if (ok) {
+        await refreshAllData();
+      }
+      return ok;
+    } catch (err: any) {
+      showToast('error', 'Delete Failed', err?.message || 'Could not delete student.');
+      return false;
     }
-    return ok;
   };
 
   const handleImportCsv = async (csvText: string) => {
@@ -167,11 +230,16 @@ export default function App() {
   };
 
   const handleDeleteExam = async (id: string) => {
-    const ok = await api.deleteExamination(id);
-    if (ok) {
-      await refreshAllData();
+    try {
+      const ok = await api.deleteExamination(id);
+      if (ok) {
+        await refreshAllData();
+      }
+      return ok;
+    } catch (err: any) {
+      showToast('error', 'Delete Failed', err?.message || 'Could not delete examination.');
+      return false;
     }
-    return ok;
   };
 
   // --- Hall operations ---
@@ -192,11 +260,16 @@ export default function App() {
   };
 
   const handleDeleteHall = async (id: string) => {
-    const ok = await api.deleteHall(id);
-    if (ok) {
-      await refreshAllData();
+    try {
+      const ok = await api.deleteHall(id);
+      if (ok) {
+        await refreshAllData();
+      }
+      return ok;
+    } catch (err: any) {
+      showToast('error', 'Delete Failed', err?.message || 'Could not delete hall.');
+      return false;
     }
-    return ok;
   };
 
   const handleToggleBlockedSeat = async (hallId: string, seatKey: string) => {
@@ -209,9 +282,17 @@ export default function App() {
 
   // --- Seating Generation operations ---
   const handleGenerate = async (examId: string, hallId: string) => {
-    const res = await api.generateSeating(examId, hallId);
+    const res = await api.generateSeating(examId, hallId, engineStatus?.preferred_engine);
     if (res.success) {
       await refreshAllData();
+      if (res.arrangement?.fallback_used) {
+        showToast(
+          'info',
+          'Python Fallback Active',
+          res.arrangement.fallback_reason ||
+            'C binary unavailable; executed Python Greedy Fallback.'
+        );
+      }
     }
     return res;
   };
@@ -235,7 +316,11 @@ export default function App() {
     const res = await api.saveResetArrangement(examId);
     if (res.success) {
       await refreshAllData();
-      showToast('info', 'Plan Reset & Saved', 'The seating arrangement was cleared and the hall reservation has been released.');
+      showToast(
+        'info',
+        'Plan Reset & Saved',
+        'The seating arrangement was cleared and the hall reservation has been released.'
+      );
     } else {
       showToast('error', 'Reset Error', res.error || 'Failed to save reset.');
     }
@@ -243,14 +328,23 @@ export default function App() {
   };
 
   const handleDeleteArrangement = async (examId: string) => {
-    const ok = await api.deleteArrangement(examId);
-    if (ok) {
-      await refreshAllData();
+    try {
+      const ok = await api.deleteArrangement(examId);
+      if (ok) {
+        await refreshAllData();
+      }
+      return ok;
+    } catch (err: any) {
+      showToast('error', 'Delete Failed', err?.message || 'Could not delete seating arrangement.');
+      return false;
     }
-    return ok;
   };
 
-  const handleMoveOrSwapSeat = async (examId: string, fromSeatKey: string, toSeatKey: string) => {
+  const handleMoveOrSwapSeat = async (
+    examId: string,
+    fromSeatKey: string,
+    toSeatKey: string
+  ) => {
     const res = await api.moveOrSwapSeat(examId, fromSeatKey, toSeatKey);
     if (res.success) {
       await refreshAllData();
@@ -273,14 +367,18 @@ export default function App() {
     return res;
   };
 
-  const handleSetEnginePreference = async (engine: 'c_engine' | 'python_fallback') => {
-    const updated = await api.setEnginePreference(engine);
-    setEngineStatus(updated);
-    showToast(
-      'info',
-      'Engine Preference Updated',
-      `Switched seating dispatcher to: ${updated.active_engine_label}`
-    );
+  const handleSetEnginePreference = async (engine: EngineMode) => {
+    try {
+      const updated = await api.setEnginePreference(engine);
+      setEngineStatus(updated);
+      showToast(
+        updated.ready === false ? 'error' : 'info',
+        'Engine Preference Updated',
+        updated.status_message || `Switched seating dispatcher to: ${updated.active_engine_label}`
+      );
+    } catch (err: any) {
+      showToast('error', 'Engine Update Failed', err?.message || 'Could not update engine preference.');
+    }
   };
 
   const handleQuickNavigateToGenerate = (examId?: string) => {
@@ -290,10 +388,28 @@ export default function App() {
     handleNavigate('generate');
   };
 
+  // Checking session state on initial load
+  if (isAuthChecking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFD] text-slate-600 font-sans">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-2 border-blue-600/30 border-t-blue-600 rounded-full animate-spin" />
+          <p className="text-xs font-semibold text-slate-500">Connecting to SmartSeat API...</p>
+        </div>
+      </div>
+    );
+  }
+
   // Unauthenticated: Show Login or Register Flow
   if (!currentUser) {
     return (
       <>
+        {backendError && (
+          <div className="bg-rose-50 border-b border-rose-200 px-4 py-2.5 text-xs text-rose-800 flex items-center justify-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{backendError}</span>
+          </div>
+        )}
         {authView === 'login' ? (
           <Login
             onLoginSuccess={handleLoginSuccess}
@@ -319,7 +435,7 @@ export default function App() {
   // Authenticated: Render Main Application Dashboard
   return (
     <div className="min-h-screen smartseat-bg flex text-slate-800 font-sans selection:bg-blue-600 selection:text-white">
-      {/* LEFT SIDEBAR (Dark Navy, full viewport height, bottom profile) */}
+      {/* LEFT SIDEBAR */}
       <Sidebar
         activeSection={activeSection}
         onNavigate={handleNavigate}
@@ -343,6 +459,23 @@ export default function App() {
 
         {/* MAIN DASHBOARD CONTENT AREA */}
         <main className="flex-1 p-6 sm:p-8 max-w-[1560px] w-full mx-auto">
+          {backendError && (
+            <div className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span className="font-medium">{backendError}</span>
+              </div>
+              <button
+                onClick={refreshAllData}
+                disabled={isLoadingData}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-rose-300 text-rose-700 font-semibold hover:bg-rose-100/50 cursor-pointer shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingData ? 'animate-spin' : ''}`} />
+                Retry Sync
+              </button>
+            </div>
+          )}
+
           {activeSection === 'overview' && (
             <Overview
               stats={stats}

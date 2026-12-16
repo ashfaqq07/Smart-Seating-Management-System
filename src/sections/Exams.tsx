@@ -20,6 +20,7 @@ import {
 import { Examination } from '../types';
 import { Card, Button, Input, Select, StatusIndicator } from '../components/ui';
 import { Modal } from '../components/Modal';
+import { DEPARTMENTS } from '../constants/departments';
 
 interface ExamsProps {
   exams: Examination[];
@@ -63,7 +64,7 @@ export const Exams: React.FC<ExamsProps> = ({
     date: '',
     start_time: '09:30',
     end_time: '12:30',
-    department: 'Computer Science',
+    department: DEPARTMENTS[0],
     semester: 4,
     status: 'scheduled'
   });
@@ -96,7 +97,7 @@ export const Exams: React.FC<ExamsProps> = ({
   const pendingAllocationCount = totalExams - seatingGeneratedCount;
   const todayExamsCount = useMemo(() => {
     const today = new Date().toISOString().split('T')[0];
-    return exams.filter(e => e.date === today).length || 4; // realistic dashboard presentation
+    return exams.filter(e => e.date === today).length;
   }, [exams]);
 
   const handleOpenAdd = () => {
@@ -106,7 +107,7 @@ export const Exams: React.FC<ExamsProps> = ({
       date: new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0],
       start_time: '09:30',
       end_time: '12:30',
-      department: departments[0] || 'Computer Science',
+      department: departments[0] || DEPARTMENTS[0],
       semester: 4,
       status: 'scheduled'
     });
@@ -421,7 +422,7 @@ export const Exams: React.FC<ExamsProps> = ({
                         {hasSeats ? (
                           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
                             <Building2 className="w-3.5 h-3.5 text-blue-600" />
-                            Hall A / Main
+                            {exam.allocated_halls || 'Hall Assigned'}
                           </span>
                         ) : (
                           <span className="text-slate-400 text-xs">—</span>
@@ -532,11 +533,9 @@ export const Exams: React.FC<ExamsProps> = ({
               value={formData.department}
               onChange={(e) => setFormData({ ...formData, department: e.target.value })}
             >
-              <option value="Computer Science">Computer Science</option>
-              <option value="Electronics">Electronics</option>
-              <option value="Information Technology">Information Technology</option>
-              <option value="Mechanical Engineering">Mechanical Engineering</option>
-              <option value="Civil Engineering">Civil Engineering</option>
+              {DEPARTMENTS.map((dept) => (
+                <option key={dept} value={dept}>{dept}</option>
+              ))}
             </Select>
 
             <Select

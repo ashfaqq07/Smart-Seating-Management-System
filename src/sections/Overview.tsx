@@ -117,9 +117,11 @@ export const Overview: React.FC<OverviewProps> = ({
     const total = exams.length || 1;
     const completed = exams.filter(e => e.status === 'completed').length;
     const inProgress = exams.filter(e => e.status === 'in_progress' || e.has_arrangement).length;
-    const scheduled = exams.filter(e => e.status === 'scheduled' && !e.has_arrangement).length;
+    const scheduled = exams.filter(
+      e => (e.status === 'scheduled' || e.status === 'upcoming') && !e.has_arrangement
+    ).length;
     return {
-      total,
+      total: exams.length,
       completed,
       completedPct: Math.round((completed / total) * 100) || 0,
       inProgress,
@@ -223,10 +225,12 @@ export const Overview: React.FC<OverviewProps> = ({
     },
     { 
       label: 'Engine Efficiency', 
-      value: '0.84ms', 
-      sub: 'C Bipartite Graph Coloring', 
+      value: arrangements.length > 0
+        ? `${(arrangements.reduce((sum, a) => sum + (a.execution_time_ms || 0), 0) / arrangements.length).toFixed(2)}ms`
+        : 'Ready', 
+      sub: arrangements[0]?.engine_used || 'C / Python Engine', 
       icon: Cpu, 
-      badge: 'O(V+E) Speed',
+      badge: 'O(N log N)',
       color: 'text-purple-600 bg-purple-50 border-purple-200' 
     },
   ];
@@ -580,7 +584,7 @@ export const Overview: React.FC<OverviewProps> = ({
               </div>
             </div>
             <span className="text-xs font-semibold text-slate-500">
-              5 Departments
+              {deptDistribution.length} {deptDistribution.length === 1 ? 'Department' : 'Departments'}
             </span>
           </div>
 
